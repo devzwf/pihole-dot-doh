@@ -7,6 +7,16 @@ on:
   push:
     branches:
       - main
+    # Changes that do not touch the image: no release
+    paths-ignore:
+      - '**/*.md'
+      - '**/*.MD'
+      - 'LICENSE'
+      - 'renovate.json'
+      - '.github/FUNDING.yml'
+      - '.github/workflows/back-merge.yml'
+      - '.github/workflows/ci-dev.yml'
+      - '.github/workflows/update-checker.yml'
 
 env:
   USER: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -15,6 +25,9 @@ env:
 jobs:
   push-to-hub:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # no-publish label of the merged PR
     steps:
 
       - name: Set up dependencies
@@ -25,6 +38,21 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v7
+
+      # A PR merged into main with the "no-publish" label: no release. Its changes go out
+      # with the next release (new upstream Pi-hole or a PR merged without the label).
+      - name: Check the no-publish label
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LABELS=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" \
+                     --jq '[.[] | select(.merged_at != null) | .labels[].name] | join(",")')
+          echo "Labels of the merged PR: ${LABELS:-none}"
+          if echo ",$LABELS," | grep -q ',no-publish,'; then
+            echo "no-publish label: no release"
+            echo "NO_PUBLISH=true" >> "$GITHUB_ENV"
+          fi
 
     
       ##########################
@@ -111,7 +139,7 @@ jobs:
       ##########################
       - name: Build & push multi-arch
         id: docker_build_push
-        if: env.NEED_BUILD == 'true' || github.event_name == 'push'
+        if: env.NO_PUBLISH != 'true' && (env.NEED_BUILD == 'true' || github.event_name == 'push')
         uses: docker/build-push-action@v7
         with:
           context: .
