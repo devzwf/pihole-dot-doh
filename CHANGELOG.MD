@@ -1,6 +1,10 @@
 # Change Log
 
 All major changes to this project will be documented here.
+## 2026-12-19
+    - Remove the unbound cron jobs: they never ran and would have stopped unbound (#104)
+    - Fix root.hints staying empty after a failed download (#104)
+
 ## 2025-12+31
     - replace cloudfrared with dnscrypt-proxy due to https://developers.cloudflare.com/changelog/2025-11-11-cloudflared-proxy-dns/
 
