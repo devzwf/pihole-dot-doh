@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
     
 # configure unbound
-if [ ! -f /var/lib/unbound/root.hints ]; then
+# -s (not -f): retry on the next start if a previous download left an empty file
+HINTS=/var/lib/unbound/root.hints
+if [ ! -s "$HINTS" ]; then
     mkdir -p /var/lib/unbound
-    wget https://www.internic.net/domain/named.root -qO- | tee /var/lib/unbound/root.hints >/dev/null
+    if wget -q -T 10 -O "$HINTS.new" https://www.internic.net/domain/named.root && [ -s "$HINTS.new" ]; then
+        mv "$HINTS.new" "$HINTS"
+    else
+        # unbound refuses to start if the file is missing, an empty one is fine
+        rm -f "$HINTS.new"
+        touch "$HINTS"
+        echo "root.hints download failed, unbound will use its built-in root hints"
+    fi
 fi
 
 # s6-echo "$(date "+%d.%m.%Y %T") Unbound $(unbound -V | grep "Version") installed"
@@ -68,10 +77,3 @@ else
         sed -i '/^\s*do-ip6:/ s/yes/no/' /config/unbound.conf
     fi
 fi
-
-cat >> /etc/crontabs/root << 'EOF'
-# Update root hints weekly (Sundays at 3 AM)
-0 3 * * 0 wget https://www.internic.net/domain/named.root -qO /tmp/root.hints.new && [ -s /tmp/root.hints.new ] && mv /tmp/root.hints.new /var/lib/unbound/root.hints && pkill unbound && /usr/local/sbin/unbound -d -p -c /config/unbound.conf & || rm -f /tmp/root.hints.new
-# Update DNSSEC trust anchor weekly (Sundays at 3:15 AM)
-15 3 * * 0 unbound-anchor && pkill unbound && /usr/local/sbin/unbound -d -p -c /config/unbound.conf &
-EOF
