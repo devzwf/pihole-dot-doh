@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
     
 # configure unbound
-# -s (not -f): retry on the next start if a previous download left an empty file
+# root.hints ships with the image: no DNS is available yet at this point
+# -s (not -f): also replace an empty file left by an older image
 HINTS=/var/lib/unbound/root.hints
 if [ ! -s "$HINTS" ]; then
     mkdir -p /var/lib/unbound
-    if wget -q -T 10 -O "$HINTS.new" https://www.internic.net/domain/named.root && [ -s "$HINTS.new" ]; then
-        mv "$HINTS.new" "$HINTS"
-    else
-        # unbound refuses to start if the file is missing, an empty one is fine
-        rm -f "$HINTS.new"
-        touch "$HINTS"
-        echo "root.hints download failed, unbound will use its built-in root hints"
-    fi
+    cp /temp/root.hints "$HINTS"
 fi
 
 # s6-echo "$(date "+%d.%m.%Y %T") Unbound $(unbound -V | grep "Version") installed"

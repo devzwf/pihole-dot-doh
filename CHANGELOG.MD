@@ -1,6 +1,9 @@
 # Change Log
 
 All major changes to this project will be documented here.
+## 2026-12-20
+    - Ship root.hints in the image instead of downloading it at startup (#104)
+
 ## 2026-12-19
     - Remove the unbound cron jobs: they never ran and would have stopped unbound (#104)
     - Fix root.hints staying empty after a failed download (#104)
