@@ -28,10 +28,15 @@ wget -q -T 30 -O /temp/root.hints https://www.internic.net/domain/named.root
 grep -q 'A.ROOT-SERVERS.NET.' /temp/root.hints
 
 # 5. Pi-hole version logging
-echo "$(date "+%d.%m.%Y %T")  $(/usr/local/bin/pihole -v)"
-/usr/local/bin/pihole -v | sed -n '1,3p' | while read -r line; do
-    echo "$(date "+%d.%m.%Y %T") $line installed" >> /build_date.info
-done
+# Read from the installed components: "pihole -v" has no versions at build time,
+# it needs /etc/pihole to be writable by the pihole user
+pihole_version() {
+    echo "$(date "+%d.%m.%Y %T") Pi-hole $1 ${2:-unknown} installed" >> /build_date.info
+}
+pihole_version "Docker tag" "$(cat /pihole.docker.tag || true)"
+pihole_version "Core" "$(git -C /etc/.pihole describe --tags --always || true)"
+pihole_version "Web" "$(git -C /var/www/html/admin describe --tags --always || true)"
+pihole_version "FTL" "$(pihole-FTL -v || true)"
 
 # Clean up
 rm -rf /tmp/* /var/tmp/*
