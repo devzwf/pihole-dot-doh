@@ -8,102 +8,127 @@
 <img src="https://img.shields.io/github/actions/workflow/status/devzwf/pihole-dot-doh/release.yml" alt="GitHub Actions Workflow Status" />
 </p>
 
-Official pihole docker with both DoT (DNS over TLS), DoH (DNS over HTTPS)  and unbound clients. Don't browse the web securely and yet still send your DNS queries in plain text!
+The official [Pi-hole](https://pi-hole.net/) Docker image with encrypted upstream DNS built in:
 
-## Upgrade Notes
+- **DoH** (DNS over HTTPS) with [dnscrypt-proxy](https://github.com/DNSCrypt/dnscrypt-proxy)
+- **DoT** (DNS over TLS) with [Stubby](https://github.com/getdnsapi/stubby)
+- **[Unbound](https://github.com/NLnetLabs/unbound)**, a caching resolver that forwards to the two services above by default
 
-> [!CAUTION]
->
-> ## !!! THE LATEST VERSION V6 CONTAINS BREAKING CHANGES VERSUS V5
->
-> **Pi-hole v6 has been entirely redesigned from the ground up and contains many breaking changes.**
->
-> Environment variable names have changed, script locations may have changed.
->
-> If you are using volumes to persist your configuration, be careful.<br>Replacing any `v5` image *(`2024.07.0` and earlier)* with a `v6` image will result in updated configuration files. **These changes are irreversible**.
->
-> Please read the README carefully before proceeding.
->
-> https://docs.pi-hole.net/docker/
+Don't browse the web securely and yet still send your DNS queries in plain text!
 
+## Quick start
 
-## Usage:
+Save this as `compose.yaml`, set your time zone and password, then run `docker compose up -d`:
 
-For docker parameters, refer to [official pihole docker readme](https://github.com/pi-hole/pi-hole). Below is an docker compose example.
-
-Below is an docker compose example.
-
-```
+```yaml
 services:
   pihole:
     container_name: pihole
     image: devzwf/pihole-dot-doh:latest
     ports:
-      # DNS Ports
+      # DNS
       - "53:53/tcp"
       - "53:53/udp"
-      # Default HTTP Port
+      # Web interface (HTTPS uses a self-signed certificate by default)
       - "80:80/tcp"
-      # Default HTTPs Port. FTL will generate a self-signed certificate
       - "443:443/tcp"
-      # Uncomment the below if using Pi-hole as your DHCP Server
+      # Only if you use Pi-hole as your DHCP server
       #- "67:67/udp"
     environment:
-      # Set the appropriate timezone for your location (https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), e.g:
+      # https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
       TZ: 'America/Toronto'
-      # Set a password to access the web interface. Not setting one will result in a random password being assigned
+      # Web interface password. If not set, a random one is written to the container log
       FTLCONF_webserver_api_password: '<WEB_PASSWORD>'
+      # Encrypted upstream DNS, see "Choosing the upstream DNS" below
       FTLCONF_dns_upstreams: '127.1.1.1#5153;127.0.0.1#5335'
       FTLCONF_dns_listeningMode: 'all'
-    # Volumes store your data between container upgrades
     volumes:
-      # For persisting Pi-hole's databases and common configuration file
-      - './piholev6/etc-pihole:/etc/pihole'
-      - './piholev6/config/:/config'
-      - './piholev6/log:/var/log
-      # Uncomment the below if you have custom dnsmasq config files that you want to persist. Not needed for most.
-      #- './piholev6/etc-dnsmasq.d:/etc/dnsmasq.d'
-      
+      # Pi-hole databases and configuration
+      - './etc-pihole:/etc/pihole'
+      # dnscrypt-proxy, Stubby and Unbound configuration
+      - './config:/config'
+      # Optional: keep the logs
+      #- './log:/var/log'
+    # Only if you use Pi-hole as your DHCP server
     #cap_add:
-      # See https://github.com/pi-hole/docker-pi-hole#note-on-capabilities
-      # Required if you are using Pi-hole as your DHCP server, else not needed
-      #- NET_ADMIN
-      #- CAP_SYS_NICE
+    #  - NET_ADMIN
     restart: unless-stopped
 ```
 
-### Unbound:
+The web interface is then at `http://<host>/admin`.
 
-Unbound has been integrated into the image. Unbound can be used as the only upstream dns server for pihole, while unbound itself has been pre-configured to use stubby and dnscrypt-proxy as its upstream dns servers.
+For all the other Pi-hole settings, see the [official Pi-hole Docker documentation](https://docs.pi-hole.net/docker/).
 
-#### Migrate to Unbound:
-To use unbound instead of dnscrypt-proxy and stubby just replace the "Pihole_DNS_" variable with "127.0.0.1#5335".
+## Choosing the upstream DNS
 
-If you want to change the upstream dns servers for unbound just edit the "forward-records.conf" file in your "/config" mount and comment-out (add a # infront of the "forward-addr") the line and remove the comment for any other dns server like quad9.
+Set `FTLCONF_dns_upstreams` to one or more of these services, separated by `;`:
 
-#### Configure logging for Unbound
-By default logging for unbound has been disabled and routed to "/dev/null". This can be changed to "/var/log/unbound/unbound.log" in the "unbound.conf" file in your "/config" mount. After a restart of the container the log should be viewable with the command "docker exec Pihole-DoT-DoH tail -f /var/log/unbound/unbound.log" from the host.
+| Service | Address | Default provider |
+|---|---|---|
+| DoH (dnscrypt-proxy) | `127.1.1.1#5153` | Cloudflare Security (1.1.1.2) |
+| DoT (Stubby) | `127.2.2.2#5253` | Google (8.8.8.8, 8.8.4.4) |
+| Unbound | `127.0.0.1#5335` | The DoH and DoT services above |
 
-If no logs are collected you might need to enable "log-queries" in the "unbound.conf" file or need to increase the "verbosity"-level in the "unbound.conf" file. If you made sure unbound is running, you should disable logging again and redirect the logfile to "/dev/null" again!
+For example, to send everything through Unbound: `FTLCONF_dns_upstreams: '127.0.0.1#5335'`.
 
-### Notes:
+> [!IMPORTANT]
+> Always set `FTLCONF_dns_upstreams`. Without it, Pi-hole does not use these encrypted services.
 
-- Remember to set pihole env PIHOLE_DNS_ to use the DoH / DoT / Unbound IP below. If PIHOLE_DNS_ is NOT set, Pihole will use a non-encrypted service.
-  - DoH service (dnscrypt-proxy) runs at 127.1.1.1#5153. Uses Cloudflare Security (1.1.1.2 ) by default
-  - DoT service (stubby) runs at 127.2.2.2#5253. Uses google (8.8.8.8 / 8.8.4.4) by default (removed for now)
-  - Unbound service run at 127.0.0.1#5335
-- In addition to the 2 official paths, you can also map container /config to expose configuration files for dnscrypt-proxy (dnscrypt-proxy.toml) and stubby (stubby.yml).
-  - Edit these files to add / remove services as you wish. The flexibility is yours.
-- Credits:
-  - Pihole base image is the official [pihole/pihole:latest](https://hub.docker.com/r/pihole/pihole/tags?page=1&name=latest)
-  - dnscrypt-proxy is a standard Alpine package (https://github.com/DNSCrypt/dnscrypt-proxy)
-  - Stubby is a standard Alpine edge package (https://github.com/getdnsapi/stubby)
-  - Unbound is a standard Alpine edge package (https://github.com/NLnetLabs/unbound)
-  - doh and dot was based from https://github.com/testdasi/pihole-dot-doh
-  - Joly0 for the unbound integration (https://github.com/Joly0)
-  - update since other container was falling behind version
+## Configuration files
 
-# Support
+The files are created in `/config` on the first start. Edit them to change providers or settings, then restart the container. Updating the image does not replace your files.
+
+| File | Used by |
+|---|---|
+| `dnscrypt-proxy.toml` | dnscrypt-proxy (DoH) |
+| `stubby.yml` | Stubby (DoT) |
+| `unbound.conf` | Unbound |
+| `forward-records.conf` | Unbound upstream servers |
+
+### Changing the Unbound upstream servers
+
+By default, Unbound forwards to dnscrypt-proxy and Stubby. To forward directly to a public DoT provider instead, edit `forward-records.conf`:
+
+1. Comment out the two lines under `## Custom`.
+2. Uncomment `forward-tls-upstream: yes`.
+3. Uncomment the `forward-addr` lines of the provider you want, such as Quad9.
+
+### IPv6 in Unbound
+
+Unbound uses IPv4 only by default. Set the environment variable `IPv6: 'true'` to enable IPv6.
+
+### Unbound logs
+
+Logging is off by default. To turn it on, edit `unbound.conf`:
+
+1. Set `logfile: "/var/log/unbound/unbound.log"` instead of `/dev/null`.
+2. Set `log-queries: yes` to log each query, or raise `verbosity` for more detail.
+
+Restart the container, then follow the log:
+
+```
+docker exec pihole tail -f /var/log/unbound/unbound.log
+```
+
+Turn logging off again when you are done, as the file can grow quickly.
+
+## Troubleshooting
+
+**Pi-hole never finishes its first start.** On a new installation, Pi-hole needs a working DNS server to build its blocklist database. If you set `dns: 127.0.0.1` on the container, it waits for itself. Remove that setting for the first start, or use another DNS server.
+
+## Image tags
+
+- `latest`: the most recent build
+- `<Pi-hole version>-zNN`, such as `2026.11.0-z04`: a specific build, where `NN` is the build number for that Pi-hole version
+
+See the [changelog](CHANGELOG.MD) for the changes made to this image.
+
+## Credits
+
+- [pihole/pihole](https://hub.docker.com/r/pihole/pihole), the base image
+- [testdasi/pihole-dot-doh](https://github.com/testdasi/pihole-dot-doh), the original project this image is based on
+- [Joly0](https://github.com/Joly0), for the Unbound integration
+
+## Support
 
 [![ko-fi](https://www.ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/devzwf)
-
